@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Student/Teacher Gallery</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #e6ffe6 0%, #b3e6b3 50%, #4ca64c 100%);
+      color: #222;
+      min-height: 100vh;
+    }
+    header {
+      background: linear-gradient(90deg, #388e3c 0%, #81c784 100%);
+      color: #fff;
+      padding: 1rem;
+      text-align: center;
+      font-size: 1.2rem;
+      font-weight: bold;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      letter-spacing: 1px;
+      box-shadow: 0 2px 8px #0002;
+    }
+    main {
+      max-width: 600px;
+      margin: 2rem auto;
+      background: #f6fff6cc;
+      border-radius: 16px;
+      padding: 2rem;
+      box-shadow: 0 4px 24px #0002;
+    }
+    .role-switch {
+      display: block;
+      margin: 1rem 0;
+      text-align: right;
+    }
+    button, input[type="submit"] {
+      background: #2e8b57;
+      color: #fff;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 1rem;
+      margin-top: 0.5rem;
+    }
+    button:focus, input:focus, select:focus, textarea:focus {
+      outline: 2px solid #fff;
+      outline-offset: 2px;
+    }
+    label {
+      display: block;
+      margin: 0.5rem 0 0.2rem;
+      font-weight: bold;
+    }
+    .gallery {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .file-card {
+      background: linear-gradient(90deg, #e0f2f1 0%, #c8e6c9 100%);
+      border-radius: 10px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      box-shadow: 0 2px 8px #0001;
+    }
+    .file-preview {
+      max-width: 100%;
+      max-height: 200px;
+      border-radius: 8px;
+      background: #fff;
+      margin-bottom: 0.5rem;
+      box-shadow: 0 1px 4px #0002;
+    }
+    .meta {
+      font-size: 0.95rem;
+      color: #388e3c;
+    }
+    .feedback-list {
+      margin: 0.5rem 0 0 0;
+      padding: 0;
+      list-style: none;
+      color: #222;
+      font-size: 0.95rem;
+    }
+    .feedback-form textarea {
+      width: 100%;
+      min-height: 40px;
+      border-radius: 4px;
+      border: none;
+      margin-bottom: 0.5rem;
+      font-size: 1rem;
+      padding: 0.3rem;
+    }
+    .feedback-form label {
+      font-weight: normal;
+      margin-bottom: 0.2rem;
+    }
+    .replace-btn {
+      background: #3cb371;
+      margin-left: 0.5rem;
+    }
+    @media (max-width: 700px) {
+      main { padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    Student: surendra khatri (ID: 124)
+  </header>
+  <main id="app" tabindex="-1"></main>
+  <script type="module">
+    // --- Storage Module ---
+    const DB_NAME = 'galleryDB';
+    const DB_VERSION = 1;
+    const FILE_STORE = 'files';
+    const FEEDBACK_STORE = 'feedback';
+
+    let db = null;
+    let useLocalStorage = false;
+
+    async function initDB() {
+      return new Promise((resolve) => {
+        if (!window.indexedDB) {
+          useLocalStorage = true;
+          resolve();
+          return;
+        }
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = function(e) {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(FILE_STORE)) {
+            db.createObjectStore(FILE_STORE, { keyPath: 'id' });
+          }
+          if (!db.objectStoreNames.contains(FEEDBACK_STORE)) {
+            db.createObjectStore(FEEDBACK_STORE, { keyPath: 'id', autoIncrement: true });
+          }
+        };
+        req.onsuccess = function(e) {
+          db = e.target.result;
+          resolve();
+        };
+        req.onerror = function() {
+          useLocalStorage = true;
+          resolve();
+        };
+      });
+    }
+
+    // --- File Storage ---
+    async function saveFile(fileObj) {
+      if (useLocalStorage) {
+        let files = JSON.parse(localStorage.getItem('files') || '[]');
+        const idx = files.findIndex(f => f.id === fileObj.id);
+        if (idx >= 0) files[idx] = fileObj;
+        else files.push(fileObj);
+        localStorage.setItem('files', JSON.stringify(files));
+        return;
+      }
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction([FILE_STORE], 'readwrite');
+        tx.objectStore(FILE_STORE).put(fileObj);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject();
+      });
+    }
+
+    async function getFiles() {
+      if (useLocalStorage) {
+        return JSON.parse(localStorage.getItem('files') || '[]');
+      }
+      return new Promise((resolve) => {
+        const tx = db.transaction([FILE_STORE], 'readonly');
+        const store = tx.objectStore(FILE_STORE);
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve([]);
+      });
+    }
+
+    async function getFileById(id) {
+      if (useLocalStorage) {
+        let files = JSON.parse(localStorage.getItem('files') || '[]');
+        return files.find(f => f.id === id);
+      }
+      return new Promise((resolve) => {
+        const tx = db.transaction([FILE_STORE], 'readonly');
+        const store = tx.objectStore(FILE_STORE);
+        const req = store.get(id);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    // --- Feedback Storage ---
+    async function saveFeedback(feedbackObj) {
+      if (useLocalStorage) {
+        let feedbacks = JSON.parse(localStorage.getItem('feedbacks') || '[]');
+        feedbacks.push(feedbackObj);
+        localStorage.setItem('feedbacks', JSON.stringify(feedbacks));
+        return;
+      }
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction([FEEDBACK_STORE], 'readwrite');
+        tx.objectStore(FEEDBACK_STORE).add(feedbackObj);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject();
+      });
+    }
+
+    async function getFeedbacks(fileId) {
+      if (useLocalStorage) {
+        let feedbacks = JSON.parse(localStorage.getItem('feedbacks') || '[]');
+        return feedbacks.filter(fb => fb.fileId === fileId);
+      }
+      return new Promise((resolve) => {
+        const tx = db.transaction([FEEDBACK_STORE], 'readonly');
+        const store = tx.objectStore(FEEDBACK_STORE);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          resolve(req.result.filter(fb => fb.fileId === fileId));
+        };
+        req.onerror = () => resolve([]);
+      });
+    }
+
+    // --- Role Management ---
+    let currentRole = null;
+    function getRole() {
+      return currentRole;
+    }
+    function setRole(role) {
+      currentRole = role;
+    }
+
+    // --- UI Rendering ---
+    const app = document.getElementById('app');
+
+    function renderRoleSelect() {
+      app.innerHTML = `
+        <h2 id="role-title">Are you a Student or Teacher?</h2>
+        <div>
+          <button id="student-btn" aria-label="Select Student role">Student</button>
+          <button id="teacher-btn" aria-label="Select Teacher role">Teacher</button>
+        </div>
+      `;
+      document.getElementById('student-btn').onclick = () => {
+        setRole('student');
+        renderStudentView();
+      };
+      document.getElementById('teacher-btn').onclick = () => {
+        setRole('teacher');
+        renderTeacherView();
+      };
+      app.focus();
+    }
+
+    function renderRoleSwitch() {
+      return `<a href="#" class="role-switch" id="switch-role" aria-label="Switch role">Switch role</a>`;
+    }
+
+    // --- Student View ---
+    async function renderStudentView() {
+      const files = await getFiles();
+      const myFiles = files.filter(f => f.uploadedBy === 'surendra khatri');
+      app.innerHTML = `
+        <h2>Upload Images or Videos</h2>
+        <form id="upload-form" aria-label="Upload form">
+          <label for="file-input">Choose file (image/video):</label>
+          <input type="file" id="file-input" accept="image/*,video/*" required>
+          <label for="desc-input">Description:</label>
+          <input type="text" id="desc-input" maxlength="200" placeholder="Add a description (optional)">
+          <button type="submit">Upload</button>
+        </form>
+        <h3>Your Uploads</h3>
+        <div class="gallery" id="student-gallery">
+          ${myFiles.length === 0 ? '<p>No uploads yet.</p>' : myFiles.map(fileCardStudent).join('')}
+        </div>
+        ${renderRoleSwitch()}
+      `;
+      document.getElementById('upload-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const input = document.getElementById('file-input');
+        const descInput = document.getElementById('desc-input');
+        const file = input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async function(ev) {
+          const id = `${file.name}_${Date.now()}`;
+          const fileObj = {
+            id,
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            uploadedAt: new Date().toISOString(),
+            uploadedBy: 'surendra khatri',
+            data: ev.target.result,
+            description: descInput.value.trim()
+          };
+          await saveFile(fileObj);
+          renderStudentView();
+        };
+        reader.readAsDataURL(file);
+      };
+      document.getElementById('switch-role').onclick = (e) => {
+        e.preventDefault();
+        setRole('');
+        renderRoleSelect();
+      };
+      // Replace logic
+      myFiles.forEach(file => {
+        const btn = document.getElementById(`replace-${file.id}`);
+        if (btn) {
+          btn.onclick = () => showReplaceForm(file);
+        }
+        // Edit description
+        const editBtn = document.getElementById(`edit-desc-${file.id}`);
+        if (editBtn) {
+          editBtn.onclick = () => showEditDescForm(file);
+        }
+        // Delete description
+        const delBtn = document.getElementById(`del-desc-${file.id}`);
+        if (delBtn) {
+          delBtn.onclick = async () => {
+            file.description = '';
+            await saveFile(file);
+            renderStudentView();
+          };
+        }
+      });
+      // Show feedbacks for each file
+      for (const file of myFiles) {
+        const feedbacks = await getFeedbacks(file.id);
+        const list = document.getElementById(`student-feedback-list-${file.id}`);
+        if (list) {
+          list.innerHTML = feedbacks.map(fb =>
+            `<li><strong>${fb.teacher}:</strong> ${fb.feedback} <em>(${new Date(fb.createdAt).toLocaleString()})</em></li>`
+          ).join('');
+        }
+      }
+      app.focus();
+    }
+
+    function fileCardStudent(file) {
+      const preview = file.type.startsWith('image') ?
+        `<img src="${file.data}" alt="${file.name}" class="file-preview">` :
+        `<video src="${file.data}" controls class="file-preview" aria-label="${file.name}"></video>`;
+      return `
+        <div class="file-card" id="card-${file.id}">
+          ${preview}
+          <div class="meta">
+            <span>Filename: ${file.name}</span> |
+            <span>Size: ${(file.size/1024).toFixed(1)} KB</span> |
+            <span>Uploaded: ${new Date(file.uploadedAt).toLocaleString()}</span>
+          </div>
+          <div class="desc-section">
+            <strong>Description:</strong> <span id="desc-text-${file.id}">${file.description ? file.description : '<em>No description</em>'}</span>
+            <button id="edit-desc-${file.id}" style="margin-left:8px;">Edit</button>
+            <button id="del-desc-${file.id}" style="margin-left:4px;">Delete</button>
+          </div>
+          <button class="replace-btn" id="replace-${file.id}" aria-label="Replace file ${file.name}">Replace</button>
+          <ul class="feedback-list" id="student-feedback-list-${file.id}"></ul>
+        </div>
+      `;
+    }
+
+    function showEditDescForm(file) {
+      const descSpan = document.getElementById(`desc-text-${file.id}`);
+      const parent = descSpan.parentElement;
+      parent.innerHTML = `
+        <form id="edit-desc-form-${file.id}" style="display:inline;">
+          <input type="text" id="edit-desc-input-${file.id}" value="${file.description || ''}" maxlength="200" style="width:60%"> 
+          <button type="submit">Save</button>
+          <button type="button" id="cancel-edit-desc-${file.id}">Cancel</button>
+        </form>
+      `;
+      document.getElementById(`edit-desc-form-${file.id}`).onsubmit = async (e) => {
+        e.preventDefault();
+        const newDesc = document.getElementById(`edit-desc-input-${file.id}`).value.trim();
+        file.description = newDesc;
+        await saveFile(file);
+        renderStudentView();
+      };
+      document.getElementById(`cancel-edit-desc-${file.id}`).onclick = () => {
+        renderStudentView();
+      };
+    }
+
+    function showReplaceForm(file) {
+      const card = document.getElementById(`card-${file.id}`);
+      card.innerHTML += `
+        <form id="replace-form-${file.id}" aria-label="Replace file form">
+          <label for="replace-input-${file.id}">Choose new file:</label>
+          <input type="file" id="replace-input-${file.id}" accept="image/*,video/*" required>
+          <button type="submit">Confirm Replace</button>
+        </form>
+      `;
+      document.getElementById(`replace-form-${file.id}`).onsubmit = async (e) => {
+        e.preventDefault();
+        const input = document.getElementById(`replace-input-${file.id}`);
+        const newFile = input.files[0];
+        if (!newFile) return;
+        const reader = new FileReader();
+        reader.onload = async function(ev) {
+          const updated = {
+            ...file,
+            name: newFile.name,
+            size: newFile.size,
+            type: newFile.type,
+            uploadedAt: new Date().toISOString(),
+            data: ev.target.result
+          };
+          await saveFile(updated);
+          renderStudentView();
+        };
+        reader.readAsDataURL(newFile);
+      };
+    }
+
+    // --- Teacher View ---
+    async function renderTeacherView() {
+      const files = await getFiles();
+      app.innerHTML = `
+        <h2>Gallery (Read-only)</h2>
+        <div class="gallery" id="teacher-gallery">
+          ${files.length === 0 ? '<p>No uploads yet.</p>' : files.map(fileCardTeacher).join('')}
+        </div>
+        ${renderRoleSwitch()}
+      `;
+      document.getElementById('switch-role').onclick = (e) => {
+        e.preventDefault();
+        setRole('');
+        renderRoleSelect();
+      };
+      // Feedback forms
+      files.forEach(async file => {
+        const form = document.getElementById(`feedback-form-${file.id}`);
+        if (form) {
+          form.onsubmit = async (e) => {
+            e.preventDefault();
+            const textarea = form.querySelector('textarea');
+            const feedback = textarea.value.trim();
+            if (!feedback) return;
+            await saveFeedback({
+              fileId: file.id,
+              feedback,
+              teacher: 'Teacher',
+              createdAt: new Date().toISOString()
+            });
+            renderTeacherView();
+          };
+        }
+        // Show feedbacks
+        const feedbacks = await getFeedbacks(file.id);
+        const list = document.getElementById(`feedback-list-${file.id}`);
+        if (list) {
+          list.innerHTML = feedbacks.map(fb =>
+            `<li><strong>${fb.teacher}:</strong> ${fb.feedback} <em>(${new Date(fb.createdAt).toLocaleString()})</em></li>`
+          ).join('');
+        }
+      });
+      app.focus();
+    }
+
+    function fileCardTeacher(file) {
+      const preview = file.type.startsWith('image') ?
+        `<img src="${file.data}" alt="${file.name}" class="file-preview">` :
+        `<video src="${file.data}" controls class="file-preview" aria-label="${file.name}"></video>`;
+      return `
+        <div class="file-card">
+          ${preview}
+          <div class="meta">
+            <span>Filename: ${file.name}</span> |
+            <span>Size: ${(file.size/1024).toFixed(1)} KB</span> |
+            <span>Uploaded: ${new Date(file.uploadedAt).toLocaleString()}</span> |
+            <span>By: ${file.uploadedBy}</span>
+          </div>
+          <div class="desc-section">
+            <strong>Description:</strong> <span>${file.description ? file.description : '<em>No description</em>'}</span>
+          </div>
+          <form class="feedback-form" id="feedback-form-${file.id}" aria-label="Feedback form for ${file.name}">
+            <label for="feedback-input-${file.id}">Feedback:</label>
+            <textarea id="feedback-input-${file.id}" placeholder="Enter feedback"></textarea>
+            <input type="submit" value="Submit Feedback">
+          </form>
+          <ul class="feedback-list" id="feedback-list-${file.id}"></ul>
+        </div>
+      `;
+    }
+
+    // --- App Init ---
+    async function startApp() {
+      await initDB();
+      // Always show role select on refresh
+      renderRoleSelect();
+    }
+
+    startApp();
+  </script>
+</body>
+</html>
